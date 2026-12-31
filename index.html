@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manasa-Mandsaur Rd • 3D Street Explorer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #141920; color: #f5f7fa;
+      user-select: none;
+    }
+    #canvas-container { position: fixed; inset: 0; }
+
+    /* Loading Overlay */
+    #loader {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 35%, #233245 0%, #0e141b 100%);
+      transition: opacity 0.45s ease;
+    }
+    #loader h1 { font-size: 24px; font-weight: 700; letter-spacing: 0.4px; margin-bottom: 6px; }
+    #loader p { font-size: 13px; color: #a9b8ca; margin-bottom: 20px; }
+    .bar-wrap {
+      width: 280px; height: 8px; border-radius: 99px;
+      background: rgba(255,255,255,0.12); overflow: hidden;
+    }
+    #bar-fill {
+      width: 6%; height: 100%; border-radius: 99px;
+      background: linear-gradient(90deg, #ffb300, #ff6f00);
+      transition: width 0.2s ease;
+    }
+    #load-pct { margin-top: 10px; font-size: 12px; color: #f7c948; font-weight: 600; }
+
+    /* Top Left HUD */
+    #hud-top {
+      position: fixed; top: 12px; left: 12px; z-index: 20;
+      background: rgba(15, 21, 29, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 12px; padding: 9px 12px;
+      max-width: 245px;
+      box-shadow: 0 8px 26px rgba(0,0,0,0.35);
+    }
+    #hud-top .title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+    #hud-top .dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+    #hud-top .sub { font-size: 10.5px; color: #b5c3d3; margin-top: 2px; }
+    #hud-stats {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; padding-top: 6px;
+      border-top: 1px solid rgba(255,255,255,0.10);
+      font-size: 10.5px; color: #e2e8f0;
+    }
+    #hud-stats b { color: #fbbf24; }
+
+    /* Top Right Quick Teleports + Time */
+    #hud-right {
+      position: fixed; top: 12px; right: 12px; z-index: 20;
+      display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+      max-width: 55vw;
+    }
+    .panel {
+      background: rgba(15, 21, 29, 0.78);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 10px; padding: 6px;
+      display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    button.btn {
+      appearance: none; border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.08); color: #f1f5f9;
+      font-size: 10.5px; font-weight: 600; padding: 4px 8px;
+      border-radius: 7px; cursor: pointer; transition: all 0.15s ease;
+    }
+    button.btn:hover { background: rgba(255,255,255,0.2); border-color: rgba(255,255,255,0.35); }
+    button.btn.active { background: #f59e0b; color: #111827; border-color: #fbbf24; }
+    @media (max-width: 780px) {
+      #hud-top { max-width: 42vw; padding: 7px 10px; }
+      #hud-right { max-width: 52vw; }
+      #minimap { width: 132px; height: 170px; }
+    }
+
+    /* Bottom Left Mini-Map (Street View style!) */
+    #minimap-wrap {
+      position: fixed; bottom: 16px; left: 16px; z-index: 20;
+      background: rgba(15, 21, 29, 0.85);
+      border: 2px solid rgba(255,255,255,0.22);
+      border-radius: 14px; overflow: hidden;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+    }
+    #minimap { display: block; width: 170px; height: 220px; cursor: pointer; }
+    #minimap-label {
+      position: absolute; bottom: 6px; left: 8px; right: 8px;
+      font-size: 10px; font-weight: 600; color: rgba(255,255,255,0.9);
+      text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+      display: flex; justify-content: space-between; pointer-events: none;
+    }
+
+    /* Bottom Right On-Screen Controls (Webgame style) */
+    #controls-wrap {
+      position: fixed; bottom: 16px; right: 16px; z-index: 20;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    }
+    #dpad {
+      display: grid; grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 42px);
+      gap: 5px;
+    }
+    .pad-btn {
+      background: rgba(15, 21, 29, 0.78);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #fff; font-size: 16px; font-weight: 700;
+      border-radius: 10px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(8px);
+      transition: background 0.12s;
+    }
+    .pad-btn:active, .pad-btn.held { background: #f59e0b; color: #111827; }
+    #hint {
+      background: rgba(15, 21, 29, 0.72);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 6px 10px;
+      font-size: 11px; color: #cbd5e1;
+      text-align: right;
+    }
+    #hint kbd {
+      background: rgba(255,255,255,0.14); padding: 1px 5px; border-radius: 4px;
+      font-family: inherit; font-weight: 700; color: #fff;
+    }
+
+    /* Center Crosshair */
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 6px; height: 6px;
+      margin: -3px 0 0 -3px; border-radius: 50%;
+      background: rgba(255,255,255,0.45); pointer-events: none; z-index: 10;
+      box-shadow: 0 0 4px rgba(0,0,0,0.6);
+    }
+
+    /* Error box */
+    #err-box {
+      display: none; position: fixed; inset: 0; z-index: 200;
+      background: rgba(12, 16, 22, 0.96); color: #fecaca;
+      padding: 40px; text-align: center; align-items: center; justify-content: center; flex-direction: column;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="crosshair"></div>
+
+  <div id="loader">
+    <h1>Manasa-Mandsaur Rd • 3D Explorer</h1>
+    <p>Panth Pipalia, Madhya Pradesh — Loading 3D Corridor...</p>
+    <div class="bar-wrap"><div id="bar-fill"></div></div>
+    <div id="load-pct">0%</div>
+  </div>
+
+  <div id="err-box">
+    <h2 style="margin-bottom:10px;">Scene Load Error</h2>
+    <p id="err-msg" style="max-width:560px;font-size:13px;line-height:1.5;"></p>
+  </div>
+
+  <div id="hud-top">
+    <div class="title"><span class="dot"></span>Manasa-Mandsaur Rd</div>
+    <div class="sub">Panth Pipalia, MP • 783m Full 3D Corridor</div>
+    <div id="hud-stats">
+      <span>Dist: <b id="stat-dist">0m</b></span>
+      <span>Heading: <b id="stat-dir">NE</b></span>
+      <span>Mode: <b id="stat-mode">Walk</b></span>
+    </div>
+    <div id="landmark-tag" style="margin-top:6px;font-size:11px;color:#93c5fd;font-weight:600;">
+      Near: Median Start • Muralidhar Mohanlal / Sharma Ji
+    </div>
+  </div>
+
+  <div id="hud-right">
+    <div class="panel">
+      <button class="btn" data-tp="gandhi">Gandhi Ch</button>
+      <button class="btn" data-tp="station">Station Rd</button>
+      <button class="btn" data-tp="piplia">Piplia Rly</button>
+      <button class="btn" data-tp="rob">ROB Ramp</button>
+      <button class="btn active" data-tp="start">Start (0m)</button>
+      <button class="btn" data-tp="school">School</button>
+      <button class="btn" data-tp="balaji">Balaji Hero</button>
+      <button class="btn" data-tp="chowk">Chowk Plat</button>
+      <button class="btn" data-tp="teacher">Teacher Col</button>
+      <button class="btn" data-tp="end">End (783m)</button>
+      <button class="btn" data-tp="aerial">Drone View</button>
+    </div>
+    <div class="panel">
+      <button class="btn active" data-time="day">Day</button>
+      <button class="btn" data-time="golden">Golden Hour</button>
+      <button class="btn" data-time="evening">Evening</button>
+      <button class="btn" id="btn-fly">Fly Mode: OFF</button>
+    </div>
+  </div>
+
+  <div id="minimap-wrap" title="Click on map to teleport!">
+    <canvas id="minimap" width="170" height="220"></canvas>
+    <div id="minimap-label"><span>MINI-MAP</span><span>Click to jump</span></div>
+  </div>
+
+  <div id="controls-wrap">
+    <div id="dpad">
+      <div></div>
+      <button class="pad-btn" data-key="KeyW" title="Forward">▲</button>
+      <div></div>
+      <button class="pad-btn" data-key="KeyA" title="Left">◀</button>
+      <button class="pad-btn" data-key="KeyS" title="Back">▼</button>
+      <button class="pad-btn" data-key="KeyD" title="Right">▶</button>
+    </div>
+    <div id="hint">
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk • <kbd>Shift</kbd> Fast • Drag Mouse: 360° Look<br/>
+      <kbd>Q</kbd>/<kbd>E</kbd> Up/Down (Fly Mode) • Click Mini-Map to Jump
+    </div>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    // Note on Blender -> glTF Y-up coordinate mapping:
+    // Blender (x, y, z) -> Three.js (x, z, -y)
+    // So Manasa-Mandsaur Rd runs from Three.js z = 0 (Stop 0) to z = -319 (Stop 7)!
+    const toThree = (bx, by, bz) => new THREE.Vector3(bx, bz, -by);
+
+    const container = document.getElementById('canvas-container');
+    const loaderEl = document.getElementById('loader');
+    const barFill = document.getElementById('bar-fill');
+    const loadPct = document.getElementById('load-pct');
+    const errBox = document.getElementById('err-box');
+    const errMsg = document.getElementById('err-msg');
+
+    function showError(msg) {
+      loaderEl.style.display = 'none';
+      errBox.style.display = 'flex';
+      errMsg.textContent = msg;
+    }
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xb8cbe0);
+    scene.fog = new THREE.FogExp2(0xc2d0de, 0.0022);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.12, 1600);
+    camera.rotation.order = 'YXZ';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+    container.appendChild(renderer.domElement);
+
+    // Lighting rig (Day / Golden / Evening)
+    const hemiLight = new THREE.HemisphereLight(0xe6f0ff, 0x90826f, 1.48);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff6e5, 2.25);
+    sunLight.position.set(55, 95, 45);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 480;
+    sunLight.shadow.camera.left = -140;
+    sunLight.shadow.camera.right = 140;
+    sunLight.shadow.camera.top = 240;
+    sunLight.shadow.camera.bottom = -240;
+    sunLight.shadow.bias = -0.0018;
+    sunLight.shadow.normalBias = 0.14;
+    scene.add(sunLight);
+
+    const fillLight = new THREE.DirectionalLight(0xb2d0f0, 0.82);
+    fillLight.position.set(-60, 50, -140);
+    scene.add(fillLight);
+
+    // Sky dome gradient
+    const skyGeo = new THREE.SphereGeometry(1200, 24, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x4b80c4) },
+        midColor: { value: new THREE.Color(0x9fc0de) },
+        bottomColor: { value: new THREE.Color(0xd7dce2) },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 bottomColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = normalize(vWorldPos).y;
+          vec3 col = mix(bottomColor, midColor, smoothstep(-0.02, 0.22, h));
+          col = mix(col, topColor, smoothstep(0.18, 0.72, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+    // Procedural Canvas Textures to replace Blender procedural shader nodes nicely!
+    function makeNoiseCanvas(baseHex, darkHex, speckAlpha = 0.14, size = 256, lines = false) {
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 4200; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = Math.random() * 2.4 + 0.6;
+        ctx.fillStyle = Math.random() > 0.5 ? darkHex : 'rgba(255,255,255,0.08)';
+        ctx.globalAlpha = Math.random() * speckAlpha;
+        ctx.fillRect(x, y, r, r);
+      }
+      if (lines) {
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = '#000';
+        for (let y = 0; y < size; y += 8) ctx.fillRect(0, y, size, 2);
+      }
+      ctx.globalAlpha = 1;
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeBrickTex() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#9a8f80';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let row = 0; row < 16; row++) {
+        const off = (row % 2) * 16;
+        for (let col = -1; col < 9; col++) {
+          const r = 135 + Math.floor(Math.random() * 35);
+          const g = 58 + Math.floor(Math.random() * 20);
+          const b = 40 + Math.floor(Math.random() * 14);
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillRect(col * 32 + off + 1, row * 16 + 1, 30, 14);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const asphaltTex = makeNoiseCanvas('#7c766d', '#4c4740', 0.28, 256, false);
+    asphaltTex.repeat.set(6, 90);
+    const plasterTex = makeNoiseCanvas('#e2dcd2', '#9d9283', 0.14, 256, false);
+    plasterTex.repeat.set(2, 2);
+    const corrTex = makeNoiseCanvas('#8f959a', '#484c50', 0.22, 128, true);
+    corrTex.repeat.set(4, 2);
+    const brickTex = makeBrickTex();
+
+    // Rich authentic palette map for Blender procedural materials that glTF flattens
+    const MAT_STYLES = {
+      Mat_Asphalt: { color: 0xa49f96, map: asphaltTex, rough: 0.90 },
+      Mat_LaneWhite: { color: 0xeeeeea, rough: 0.72 },
+      Mat_Concrete: { color: 0x8a867e, map: plasterTex, rough: 0.88 },
+      Mat_RawConcrete: { color: 0x767470, map: plasterTex, rough: 0.92 },
+      Mat_Apron: { color: 0x857867, map: plasterTex, rough: 0.90 },
+      Mat_Dirt: { color: 0x7a6850, map: plasterTex, rough: 0.96 },
+      Mat_DrainDark: { color: 0x1c1a18, rough: 0.95 },
+      Mat_CurbBlack: { color: 0x1e1f22, rough: 0.80 },
+      Mat_CurbYellow: { color: 0xe2b41f, rough: 0.74 },
+      Mat_PlanterOrange: { color: 0xe86d10, rough: 0.62 },
+      Mat_Soil: { color: 0x3b2a1d, rough: 0.96 },
+      Mat_WallWhite: { color: 0xded9cf, map: plasterTex, rough: 0.85 },
+      Mat_WallCream: { color: 0xd9c39a, map: plasterTex, rough: 0.85 },
+      Mat_WallPeach: { color: 0xd4a482, map: plasterTex, rough: 0.85 },
+      Mat_WallYellow: { color: 0xdfb444, map: plasterTex, rough: 0.82 },
+      Mat_WallOchre: { color: 0xc88d2c, map: plasterTex, rough: 0.82 },
+      Mat_WallPink: { color: 0xcf8e98, map: plasterTex, rough: 0.84 },
+      Mat_WallLavender: { color: 0xb7a8c8, map: plasterTex, rough: 0.84 },
+      Mat_WallCyan: { color: 0x99bfc8, map: plasterTex, rough: 0.82 },
+      Mat_WallMint: { color: 0x98bfa4, map: plasterTex, rough: 0.84 },
+      Mat_WallTeal: { color: 0x2e7f85, map: plasterTex, rough: 0.78 },
+      Mat_WallTerracotta: { color: 0xa64e3e, map: plasterTex, rough: 0.84 },
+      Mat_WallDarkGrey: { color: 0x34373c, rough: 0.50 },
+      Mat_WallRedACP: { color: 0xaa1d22, rough: 0.36, metal: 0.25 },
+      Mat_WallBlueBand: { color: 0x1f5298, rough: 0.50 },
+      Mat_ExposedBrick: { color: 0xc88c7a, map: brickTex, rough: 0.90 },
+      Mat_TinRoof: { color: 0x7c8288, map: corrTex, rough: 0.58, metal: 0.55 },
+      Mat_TinRust: { color: 0x6f5140, map: corrTex, rough: 0.76, metal: 0.35 },
+      Mat_ShutterBrown: { color: 0x563d2d, map: corrTex, rough: 0.62, metal: 0.4 },
+      Mat_ShutterGrey: { color: 0x666b70, map: corrTex, rough: 0.58, metal: 0.48 },
+      Mat_ShutterBlue: { color: 0x2c5c94, map: corrTex, rough: 0.52, metal: 0.35 },
+      Mat_TarpBlue: { color: 0x1b58b4, rough: 0.64 },
+      Mat_TarpGreen: { color: 0x22843c, rough: 0.70 },
+      Mat_TarpYellow: { color: 0xdfb824, rough: 0.66 },
+      Mat_TarpOrange: { color: 0xde641a, rough: 0.65 },
+      Mat_FieldGreen: { color: 0x45702e, map: plasterTex, rough: 0.94 },
+      Mat_FieldOlive: { color: 0x666d36, map: plasterTex, rough: 0.94 },
+      Mat_FieldSoil: { color: 0x584938, map: plasterTex, rough: 0.96 },
+      Mat_FieldDry: { color: 0x8f7c52, map: plasterTex, rough: 0.94 },
+      Mat_FoliageDark: { color: 0x254b1c, rough: 0.80 },
+      Mat_FoliageMid: { color: 0x356826, rough: 0.76 },
+      Mat_FoliageBright: { color: 0x46832e, rough: 0.74 },
+      Mat_Bark: { color: 0x46362a, rough: 0.94 },
+      Mat_GlassBlue: { color: 0x245c8e, rough: 0.14, metal: 0.35 },
+      Mat_BusGreen: { color: 0x2e8f38, rough: 0.38, metal: 0.2 },
+      Mat_BusOrange: { color: 0xdc571a, rough: 0.38, metal: 0.2 },
+      Mat_SchoolYellow: { color: 0xe6b81e, rough: 0.36, metal: 0.2 },
+      Mat_RedPipe: { color: 0xbd241f, rough: 0.42, metal: 0.4 },
+      Mat_BalajiCrimson: { color: 0xba2c26, rough: 0.70 },
+      Mat_BalajiPink: { color: 0xd89aa0, rough: 0.72 },
+      Mat_BalajiCream: { color: 0xe8d9be, rough: 0.74 },
+      Mat_BalajiGold: { color: 0xe4ab24, rough: 0.38, metal: 0.35 },
+      Mat_BalajiYellow: { color: 0xe6be2e, rough: 0.66 },
+      Mat_BalajiCyan: { color: 0x3ea4cc, rough: 0.60 },
+      Mat_BalajiBlueDark: { color: 0x1e3c78, rough: 0.68 },
+      Mat_HanumanVermilion: { color: 0xec4812, rough: 0.56 },
+      Mat_RedRail: { color: 0xb62020, rough: 0.44, metal: 0.42 },
+      Mat_WoodBrown: { color: 0x6a4326, rough: 0.78 },
+      Mat_BlueDrum: { color: 0x1c66cc, rough: 0.36 },
+      Mat_ChairRed: { color: 0xc92626, rough: 0.42 },
+      Mat_CCRoad: { color: 0xa49f94, map: plasterTex, rough: 0.88 },
+      Mat_ROBWall: { color: 0x8f8c84, map: plasterTex, rough: 0.90 },
+      Mat_Ballast: { color: 0x5c5852, map: asphaltTex, rough: 0.96 },
+      Mat_RailSteel: { color: 0x868c92, rough: 0.34, metal: 0.88 },
+      Mat_Sleeper: { color: 0x76726c, rough: 0.92 },
+      Mat_TactileYellow: { color: 0xebc21c, rough: 0.72 },
+      Mat_MetalBrown: { color: 0x6b3c26, rough: 0.55, metal: 0.55 },
+      Mat_ShutterYellow: { color: 0xe8bc1e, rough: 0.48, metal: 0.35 },
+      Mat_TarpRed: { color: 0xc82a26, rough: 0.66 },
+      Mat_WallRed: { color: 0xba342e, map: plasterTex, rough: 0.78 },
+      Mat_WallPurple: { color: 0xa480ae, map: plasterTex, rough: 0.82 },
+      Mat_WallGrey: { color: 0x82878c, map: plasterTex, rough: 0.82 },
+      Mat_WallBlue: { color: 0x2e6cb8, map: plasterTex, rough: 0.74 },
+    };
+
+    // Animated traffic bikes added in Three.js for lively webgame feel!
+    const trafficUnits = [];
+    function spawnTrafficBike(laneX, startZ, speed, colorHex) {
+      const g = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.4 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: Math.random() > 0.5 ? 0xe8edf2 : 0x3b82f6, roughness: 0.8 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0x8c5c42, roughness: 0.78 });
+
+      const w1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.1, 12), darkMat);
+      w1.rotation.z = Math.PI / 2; w1.position.set(0, 0.28, -0.58);
+      const w2 = w1.clone(); w2.position.z = 0.58;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 1.15), bodyMat);
+      body.position.set(0, 0.56, 0);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.65), darkMat);
+      seat.position.set(0, 0.78, 0.18);
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.58, 0.24), shirtMat);
+      torso.position.set(0, 1.2, 0.12);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), skinMat);
+      head.position.set(0, 1.64, 0.08);
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), darkMat);
+      hair.position.set(0, 1.66, 0.09);
+
+      g.add(w1, w2, body, seat, torso, head, hair);
+      g.position.set(laneX, 0, startZ);
+      g.rotation.y = speed < 0 ? 0 : Math.PI;
+      scene.add(g);
+      trafficUnits.push({ obj: g, speed });
+    }
+    spawnTrafficBike(-2.8, -10, -8.2, 0x991b1b);
+    spawnTrafficBike(-4.1, -180, -6.8, 0x1d4ed8);
+    spawnTrafficBike(-3.2, -410, -7.8, 0x111827);
+    spawnTrafficBike(-3.5, -620, -7.0, 0xb91c1c);
+    spawnTrafficBike(2.8, -740, 8.0, 0x1f2937);
+    spawnTrafficBike(4.0, -510, 6.8, 0xb91c1c);
+    spawnTrafficBike(3.0, -290, 7.4, 0x374151);
+    spawnTrafficBike(3.4, -75, 6.6, 0x0f766e);
+
+    // Add 4 dark tires on TC_WhiteI20 so it reads cleanly as a realistic parked car in Teacher Colony!
+    const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.20, 12);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x16171a, roughness: 0.88 });
+    for (const [wx, wy] of [[-67.15, 670.1], [-64.85, 670.1], [-67.15, 671.7], [-64.85, 671.7]]) {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.rotation.x = Math.PI / 2;
+      w.position.copy(toThree(wx, wy, 0.28));
+      scene.add(w);
+    }
+
+    function styleGLTF(root, isBase) {
+      root.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const nm = obj.name || '';
+        // Hide old simple Balaji / Chowk / blocking town boxes in base GLB because hero_balaji_teacher.glb replaces them!
+        if (isBase) {
+          if (nm.startsWith('Balaji_') || nm.startsWith('Plaza_Plat_') || nm.startsWith('SE_E10_PreBalaji')) {
+            obj.visible = false;
+            return;
+          }
+          // Slide parked green bus slightly south of Balaji Hero view so gateway is 100% unobstructed!
+          if (nm.startsWith('Bus_Green_Stop12')) {
+            obj.position.z += 28;
+          }
+          // Hide old pre-start placeholder buildings replaced by starting_area.glb (Gandhi Chauraha & Station Rd)!
+          if (nm.startsWith('NW_00_PreStart') || nm.startsWith('NW_01_Prakash') || nm.startsWith('SE_00_PreStart') || nm.startsWith('SE_01_OchreCorner') || nm === 'BgTown_RoofCaps') {
+            obj.visible = false;
+            return;
+          }
+          if (nm.startsWith('BgTown_NW_')) {
+            const box = new THREE.Box3().setFromObject(obj);
+            if (box.min.x < -8 && box.max.z > -4 && box.min.z < 52) {
+              obj.visible = false;
+              return;
+            }
+          }
+          if (nm.startsWith('BgTownExt_NW_') || nm.startsWith('BgTown_NW_')) {
+            const p = obj.position;
+            if (p.x < -12 && p.z >= -695 && p.z <= -645) {
+              obj.visible = false;
+              return;
+            }
+          }
+          if (nm === 'BgTownExt_Caps') {
+            obj.visible = false;
+            return;
+          }
+        }
+        // Push Khushi_Sign slightly outward & fix horizontally-mirrored back-facing UV planes!
+        if (nm === 'Khushi_Sign') {
+          obj.position.x = -11.0;
+        }
+        // Brighten Gandhi bust to clean marble white
+        if (nm === 'GC_BustHead' || nm === 'GC_BustChest') {
+          obj.material = new THREE.MeshStandardMaterial({ color: 0xe6ddd0, roughness: 0.42, metalness: 0.12 });
+        }
+        obj.castShadow = !nm.includes('Terrain') && !nm.includes('Road_') && !nm.includes('Field_');
+        obj.receiveShadow = true;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((mat) => {
+          if (!mat) return;
+          if (mat.map) {
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+            mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+            mat.side = THREE.DoubleSide;
+            if (mat.name === 'Mat_TeacherAds' || mat.name === 'Mat_Sign_Xpert') {
+              mat.map.wrapS = THREE.RepeatWrapping;
+              mat.map.repeat.x = -1;
+              mat.map.offset.x = 1;
+            }
+            mat.needsUpdate = true;
+            return;
+          }
+          const style = MAT_STYLES[mat.name];
+          if (style) {
+            mat.color.setHex(style.color);
+            if (style.map) mat.map = style.map;
+            mat.roughness = style.rough ?? mat.roughness;
+            mat.metalness = style.metal ?? 0.0;
+            mat.needsUpdate = true;
+          }
+        });
+      });
+    }
+
+    // Load base corridor GLB, then seamlessly layer high-detail hero_balaji_teacher.glb!
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.load(
+      './manasa_mandsaur_rd.glb',
+      (gltf) => {
+        styleGLTF(gltf.scene, true);
+        scene.add(gltf.scene);
+        barFill.style.width = '78%';
+        loadPct.textContent = '78% (Loading Hero Balaji & Teacher Colony...)';
+
+        gltfLoader.load(
+          './hero_balaji_teacher.glb',
+          (heroGltf) => {
+            styleGLTF(heroGltf.scene, false);
+            scene.add(heroGltf.scene);
+            barFill.style.width = '88%';
+            loadPct.textContent = '88% (Loading Gandhi Chauraha & Station...)';
+
+            gltfLoader.load(
+              './starting_area.glb',
+              (startGltf) => {
+                styleGLTF(startGltf.scene, false);
+                scene.add(startGltf.scene);
+                barFill.style.width = '100%';
+                loadPct.textContent = '100%';
+                setTimeout(() => {
+                  loaderEl.style.opacity = '0';
+                  setTimeout(() => (loaderEl.style.display = 'none'), 480);
+                }, 180);
+              },
+              undefined,
+              (sErr) => {
+                console.error('Starting area GLB load failed:', sErr);
+                loaderEl.style.display = 'none';
+              }
+            );
+          },
+          undefined,
+          (hErr) => {
+            console.error('Hero GLB load failed:', hErr);
+            loaderEl.style.display = 'none';
+          }
+        );
+      },
+      (xhr) => {
+        if (xhr.total) {
+          const p = Math.min(75, Math.round((xhr.loaded / xhr.total) * 75));
+          barFill.style.width = p + '%';
+          loadPct.textContent = p + '%';
+        }
+      },
+      (err) => {
+        console.error(err);
+        showError('Could not load manasa_mandsaur_rd.glb. Make sure the local server is running in web/. Error: ' + (err?.message || err));
+      }
+    );
+
+    // Player / Camera State
+    let yaw = 0.0;     // 0 looks down -Z (NE along Manasa-Mandsaur Rd!)
+    let pitch = -0.02;
+    let flyMode = false;
+    const keys = {};
+
+    const TELEPORTS = {
+      // Exact satellite-aligned coordinates:
+      // Arm 2 (Station Rd) = rz +161.5° -> dir (-0.3173, -0.9483) (almost straight ahead of SW main road!)
+      // Arm 3 (ROB Bridge Rd) = rz -114.5° -> dir (+0.9100, -0.4147) (sharp ~65°–84° LEFT turn!)
+      gandhi:  { pos: toThree(-1.2, -5.0, 2.8),      yaw: -3.07, pitch: 0.01, fly: false },
+      station: { pos: toThree(-12.7, -60.9, 2.5),    yaw: 2.82,  pitch: 0.01, fly: false },
+      piplia:  { pos: toThree(-84.9, -150.7, 4.6),   yaw: -1.79, pitch: -0.06, fly: false },
+      rob:     { pos: toThree(21.8, -33.0, 2.8),     yaw: -2.00, pitch: 0.04, fly: false },
+      start:   { pos: toThree(-1.7, -7.2, 2.2),      yaw: -0.03, pitch: -0.02, fly: false },
+      school:  { pos: toThree(2.6, 558.0, 2.4),      yaw: 0.44,  pitch: 0.02, fly: false },
+      balaji:  { pos: toThree(-4.8, 650.0, 2.7),     yaw: -1.52, pitch: 0.24, fly: false },
+      chowk:   { pos: toThree(-6.8, 661.5, 2.2),     yaw: 0.93,  pitch: -0.02, fly: false },
+      teacher: { pos: toThree(-38.0, 668.8, 2.1),    yaw: Math.PI / 2, pitch: -0.02, fly: false },
+      end:     { pos: toThree(-2.2, 758.0, 2.4),     yaw: -0.05, pitch: -0.02, fly: false },
+      aerial:  { pos: toThree(22.0, -70.0, 175.0),   yaw: 0.25,  pitch: -1.08, fly: true },
+    };
+
+    function applyTeleport(key) {
+      const t = TELEPORTS[key];
+      if (!t) return;
+      camera.position.copy(t.pos);
+      yaw = t.yaw;
+      pitch = t.pitch;
+      flyMode = t.fly;
+      updateFlyBtn();
+      document.querySelectorAll('[data-tp]').forEach((b) => b.classList.toggle('active', b.dataset.tp === key));
+    }
+    applyTeleport('start');
+
+    function updateFlyBtn() {
+      const btn = document.getElementById('btn-fly');
+      btn.textContent = `Fly Mode: ${flyMode ? 'ON' : 'OFF'}`;
+      btn.classList.toggle('active', flyMode);
+      document.getElementById('stat-mode').textContent = flyMode ? 'Drone Fly' : 'Walk';
+    }
+    document.getElementById('btn-fly').addEventListener('click', () => {
+      flyMode = !flyMode;
+      if (!flyMode) camera.position.y = 2.2;
+      updateFlyBtn();
+    });
+    document.querySelectorAll('[data-tp]').forEach((b) => b.addEventListener('click', () => applyTeleport(b.dataset.tp)));
+
+    // Time of Day Lighting Presets
+    const TIMES = {
+      day: {
+        top: 0x4b80c4, mid: 0x9fc0de, bot: 0xd7dce2, fog: 0xc2d0de, fogD: 0.0018,
+        sunCol: 0xfff6e5, sunInt: 2.25, sunPos: [55, 95, 45], hemiI: 1.48, exp: 1.18,
+      },
+      golden: {
+        top: 0x3b588e, mid: 0xe69f68, bot: 0xf4cfa0, fog: 0xdca57c, fogD: 0.0026,
+        sunCol: 0xffb36b, sunInt: 2.65, sunPos: [-95, 28, -30], hemiI: 0.72, exp: 0.98,
+      },
+      evening: {
+        top: 0x16223a, mid: 0x2f3b5c, bot: 0x625068, fog: 0x2b3145, fogD: 0.0036,
+        sunCol: 0xaab8e8, sunInt: 0.85, sunPos: [-60, 45, 50], hemiI: 0.48, exp: 0.92,
+      },
+    };
+    document.querySelectorAll('[data-time]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const p = TIMES[b.dataset.time];
+        skyMat.uniforms.topColor.value.setHex(p.top);
+        skyMat.uniforms.midColor.value.setHex(p.mid);
+        skyMat.uniforms.bottomColor.value.setHex(p.bot);
+        scene.fog.color.setHex(p.fog);
+        scene.fog.density = p.fogD;
+        sunLight.color.setHex(p.sunCol);
+        sunLight.intensity = p.sunInt;
+        sunLight.position.set(...p.sunPos);
+        hemiLight.intensity = p.hemiI;
+        renderer.toneMappingExposure = p.exp;
+        document.querySelectorAll('[data-time]').forEach((x) => x.classList.toggle('active', x === b));
+      });
+    });
+
+    // Keyboard & On-Screen Pad
+    window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+    document.querySelectorAll('.pad-btn').forEach((btn) => {
+      const code = btn.dataset.key;
+      const down = (e) => { e.preventDefault(); keys[code] = true; btn.classList.add('held'); };
+      const up = (e) => { e.preventDefault(); keys[code] = false; btn.classList.remove('held'); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
+    });
+
+    // Smooth Mouse-Drag 360° Look (works cleanly in iframe / built-in browser!)
+    let dragging = false, lastX = 0, lastY = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => (dragging = false));
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      yaw -= dx * 0.0042;
+      pitch = Math.max(-1.35, Math.min(1.25, pitch - dy * 0.0038));
+    });
+
+    // Touch pinch/drag fallback & resize
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Mini-Map Rendering & Click-to-Jump!
+    const mm = document.getElementById('minimap');
+    const mctx = mm.getContext('2d');
+    const LANDMARKS = [
+      { y: -85, label: 'SSE Manasa Rd: Elevated ROB Ramp / Pinki Kirana' },
+      { y: -23, label: 'Gandhi Chauraha • Station Rd / Piplia Railway' },
+      { y: 0, label: 'Start: Muralidhar / Sharma Ji' },
+      { y: 40, label: 'Stop 1: Anand Sarees / Aziz Stores' },
+      { y: 85, label: 'Stop 2: GOOD LUCK wear / Family Chai' },
+      { y: 108, label: 'Junction: Annapurna Rd' },
+      { y: 145, label: 'Stop 3: Under-Const / VC Collection' },
+      { y: 168, label: 'Bank of India / Ambika Jewellers' },
+      { y: 205, label: 'Kanchan Hotel / Anurag Electronics' },
+      { y: 242, label: 'Stop 5: Purana Bijali Office Rd / Lloyd' },
+      { y: 285, label: 'Stop 6: SAMSUNG / Krishna Stores' },
+      { y: 319, label: 'Stop 7: STOP Barricade / Shrinath Auto' },
+      { y: 372, label: 'Stop 8: Patidar Electronics / NW Side St' },
+      { y: 432, label: 'Stop 9: Digambar Jain Mandir / Sethiya Eye' },
+      { y: 497, label: 'Stop 10: Anil Hardware / Median Crossing' },
+      { y: 575, label: 'Stop 11: Govt. Boys School / Nakoda Car' },
+      { y: 660, label: 'Stop 12: Tilakheda Balaji Mandir / Chowk' },
+      { y: 748, label: 'Stop 13: Post Office Piplia / Patel Dairy' },
+      { y: 783, label: 'Stop 14: Median Ends / Bus Waiting Shelter' },
+    ];
+
+    function worldToMap(tx, tz) {
+      const roadY = -tz;
+      const mx = 85 + tx * 0.95;
+      const my = 208 - (roadY + 25) * 0.22;
+      return [mx, my];
+    }
+    mm.addEventListener('click', (e) => {
+      const rect = mm.getBoundingClientRect();
+      const my = e.clientY - rect.top;
+      const scaleY = 220 / rect.height;
+      const roadY = Math.max(-15, Math.min(840, (208 - my * scaleY) / 0.22 - 25));
+      camera.position.set(camera.position.x > 0 ? 2.5 : -2.2, flyMode ? camera.position.y : 2.2, -roadY);
+    });
+
+    function drawMinimap() {
+      mctx.fillStyle = '#202b36';
+      mctx.fillRect(0, 0, 170, 220);
+
+      // Town blocks (NW / left) -> ends past Post Office Piplia (y=742)
+      const [, townTop] = worldToMap(0, -742);
+      mctx.fillStyle = '#334150';
+      mctx.fillRect(4, townTop, 70, 212 - townTop);
+      // NW open fields past Post Office
+      mctx.fillStyle = '#2f4d2d';
+      mctx.fillRect(4, 6, 70, townTop - 6);
+      // Govt Boys School open ground (534..618 NW)
+      const [, schB] = worldToMap(0, -534);
+      const [, schT] = worldToMap(0, -618);
+      mctx.fillStyle = '#8b7e52';
+      mctx.fillRect(22, schT, 50, schB - schT);
+
+      // Patchwork fields (SE / right)
+      mctx.fillStyle = '#2f4d2d';
+      mctx.fillRect(96, 6, 70, 206);
+      mctx.fillStyle = '#4f4634';
+      mctx.fillRect(102, 120, 58, 38);
+      mctx.fillRect(102, 48, 58, 32);
+
+      // Side roads
+      mctx.fillStyle = '#5f6973';
+      for (const sy of [108, 242, 380]) {
+        const [, ry] = worldToMap(0, -sy);
+        mctx.fillRect(4, ry - 2, 80, 4);
+      }
+      // NW Chowk Plaza (669) + FULL Teacher Colony Rd (-18 -> -192) & SE Tilakheda Balaji road (666)
+      const [, plY] = worldToMap(0, -669);
+      mctx.fillStyle = '#9ca3af';
+      mctx.fillRect(4, plY - 3, 76, 6);
+      mctx.fillStyle = '#5f6973';
+      mctx.fillRect(90, plY - 3, 76, 6);
+      // Yellow/sky-blue Chowk circular platform dot
+      mctx.beginPath(); mctx.arc(68, plY, 4, 0, Math.PI * 2); mctx.fillStyle = '#38bdf8'; mctx.fill();
+      mctx.lineWidth = 1.5; mctx.strokeStyle = '#facc15'; mctx.stroke();
+      // Balaji Mandir orange dot
+      const [, bY] = worldToMap(0, -646);
+      mctx.beginPath(); mctx.arc(101, bY, 3.8, 0, Math.PI * 2); mctx.fillStyle = '#f97316'; mctx.fill();
+
+      // Main Manasa-Mandsaur Rd
+      mctx.fillStyle = '#6c757d';
+      mctx.fillRect(76, 6, 18, 206);
+      // Median yellow line segments with real breaks!
+      mctx.fillStyle = '#facc15';
+      for (const [m0, m1] of [[0, 319], [325, 375], [386, 492], [502, 590], [600, 658], [684, 783]]) {
+        const [, yA] = worldToMap(0, -m0);
+        const [, yB] = worldToMap(0, -m1);
+        mctx.fillRect(84, yB, 2, yA - yB);
+      }
+
+      // Player dot + heading cone
+      const [px, pmy] = worldToMap(camera.position.x, camera.position.z);
+      const cx = Math.max(8, Math.min(162, px));
+      const cy = Math.max(8, Math.min(212, pmy));
+      const ang = -yaw - Math.PI / 2;
+      mctx.save();
+      mctx.translate(cx, cy);
+      mctx.rotate(ang);
+      mctx.beginPath();
+      mctx.moveTo(0, 0);
+      mctx.arc(0, 0, 20, -0.45, 0.45);
+      mctx.closePath();
+      mctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+      mctx.fill();
+      mctx.restore();
+
+      mctx.beginPath();
+      mctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+      mctx.fillStyle = '#fbbf24';
+      mctx.fill();
+      mctx.lineWidth = 1.5;
+      mctx.strokeStyle = '#111827';
+      mctx.stroke();
+    }
+
+    const clock = new THREE.Clock();
+    const statDist = document.getElementById('stat-dist');
+    const statDir = document.getElementById('stat-dir');
+    const lmTag = document.getElementById('landmark-tag');
+    const DIRS = ['NE', 'N', 'NW', 'W', 'SW', 'S', 'SE', 'E'];
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+
+      // Move animated bikes smoothly along full ~850m road!
+      for (const u of trafficUnits) {
+        u.obj.position.z += u.speed * dt;
+        if (u.speed < 0 && u.obj.position.z < -840) u.obj.position.z = 25;
+        if (u.speed > 0 && u.obj.position.z > 25) u.obj.position.z = -840;
+      }
+
+      // First-person movement
+      const speed = (keys['ShiftLeft'] || keys['ShiftRight'] ? 28 : (flyMode ? 24 : 11.5)) * dt;
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+      if (keys['KeyW'] || keys['ArrowUp']) camera.position.addScaledVector(forward, speed);
+      if (keys['KeyS'] || keys['ArrowDown']) camera.position.addScaledVector(forward, -speed);
+      if (keys['KeyD'] || keys['ArrowRight']) camera.position.addScaledVector(right, speed);
+      if (keys['KeyA'] || keys['ArrowLeft']) camera.position.addScaledVector(right, -speed);
+
+      if (flyMode) {
+        if (keys['KeyE'] || keys['Space']) camera.position.y += speed * 0.85;
+        if (keys['KeyQ'] || keys['KeyC']) camera.position.y = Math.max(1.2, camera.position.y - speed * 0.85);
+      } else {
+        camera.position.y = 2.2;
+        const roadY = -camera.position.z;
+        const onStartHub = (roadY <= -12);
+        const onTeacher = (roadY >= 663 && roadY <= 676);
+        const onSideL = onTeacher || onStartHub || (roadY > 103 && roadY < 113) || (roadY > 237 && roadY < 248) || (roadY > 376 && roadY < 384) || (roadY > 540 && roadY < 618);
+        const onSideR = onStartHub || (roadY > 659 && roadY < 674);
+        camera.position.x = Math.max(onTeacher ? -188 : (onStartHub ? -180 : (onSideL ? -65 : -8.2)), Math.min(onStartHub ? 160 : (onSideR ? 65 : 8.2), camera.position.x));
+        camera.position.z = Math.max(-855, Math.min(260, camera.position.z));
+      }
+
+      camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+      // Update HUD
+      const rawY = -camera.position.z;
+      const dist = Math.round(rawY);
+      statDist.textContent = `${dist}m`;
+      const normYaw = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      statDir.textContent = DIRS[Math.round(normYaw / (Math.PI / 4)) % 8];
+      let nearest = LANDMARKS[0];
+      if (camera.position.x < -25 && rawY < -10 && rawY > -40) {
+        lmTag.textContent = 'Near: Station Rd • Dharamshala / Piplia Railway Station';
+      } else {
+        for (const lm of LANDMARKS) {
+          if (Math.abs(lm.y - dist) < Math.abs(nearest.y - dist)) nearest = lm;
+        }
+        lmTag.textContent = `Near: ${nearest.label}`;
+      }
+
+      drawMinimap();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
